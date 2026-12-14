@@ -18,7 +18,7 @@ Runs its per-conversation read-modify-write under the same per-chat lock as
 the gateway plugin (see scripts/whatsapp_guard.py's state_lock), so this
 process and a live incoming message can never race on the same state file.
 
-Version: 1.1.0 (hardened — locking + capped alerts)
+Version: 1.2.0 (sends through `hermes send`; send-failure backoff + owner alert)
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ from whatsapp_guard import (
     state_lock,
 )
 
-BRIDGE_URL = os.environ.get("WHATSAPP_BRIDGE_URL", "http://localhost:3000")
+CONFIG_PATH = HERMES_HOME / "whatsapp" / "gatekeeper_config.json"
 
 # Same owner-alert channel as plugins/whatsapp_guard — see its __init__.py
 # for notes on swapping this out for a different notification channel.
@@ -67,6 +67,7 @@ MAX_PENDING_SUMMARY_CHARS = 1500
 def _find_hermes_bin() -> str:
     for candidate in [
         os.environ.get("HERMES_BIN", ""),
+        "/opt/hermes/bin/hermes",
         "/app/venv/bin/hermes",
         "/home/hermes/.hermes/hermes-agent/.venv/bin/hermes",
         "/usr/local/bin/hermes",
@@ -80,22 +81,100 @@ def _find_hermes_bin() -> str:
 HERMES_BIN = _find_hermes_bin()
 
 
-def send_whatsapp_message(chat_id: str, message: str) -> bool:
-    """Sends a message via the local Baileys WhatsApp bridge."""
+def _whatsapp_env() -> Dict[str, str]:
+    """Environment for the WhatsApp `hermes send` subprocess.
+
+    Uses the profile that owns the WhatsApp channel (`whatsapp_profile`,
+    falling back to `alert_profile`) so a multiplexed gateway resolves the
+    right bridge. Duplicated on purpose, like _alert_env().
+    """
+    env = dict(os.environ)
     try:
-        import urllib.request
-        data = json.dumps({"chatId": chat_id, "message": message}).encode("utf-8")
-        req = urllib.request.Request(
-            f"{BRIDGE_URL}/send",
-            data=data,
-            headers={"Content-Type": "application/json"},
-            method="POST",
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            cfg = json.load(f) or {}
+        profile = str(cfg.get("whatsapp_profile") or cfg.get("alert_profile") or "").strip()
+    except Exception:
+        return env
+    if not profile or profile == "default":
+        return env
+    root = HERMES_HOME.parent if HERMES_HOME.parent.name == "profiles" else HERMES_HOME / "profiles"
+    home = root / profile
+    if home.is_dir():
+        env["HERMES_HOME"] = str(home)
+    return env
+
+
+def send_whatsapp_message(chat_id: str, message: str) -> bool:
+    """Sends the takeover message through `hermes send`.
+
+    Earlier versions POSTed straight to the bridge's /send on localhost:3000.
+    Newer Hermes releases run one bridge per profile on its own port and
+    require a bearer token that only Hermes manages, so the direct POST was
+    refused and every takeover silently failed. `hermes send` is the
+    supported path: Hermes resolves port and token itself.
+    """
+    try:
+        result = subprocess.run(
+            [HERMES_BIN, "send", "--to", f"whatsapp:{chat_id}", "--quiet", message],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=90,
+            env=_whatsapp_env(),
         )
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return resp.status == 200
+        if result.returncode == 0:
+            return True
+        err = (result.stderr or result.stdout or "").strip()[-300:]
+        print(f"[watchdog] hermes send failed for {chat_id} (code {result.returncode}): {err}", file=sys.stderr)
     except Exception as e:
         print(f"[watchdog] Error sending WhatsApp message to {chat_id}: {e}", file=sys.stderr)
-        return False
+    return False
+
+
+# A failed send left the conversation pending, so the next run (every few
+# minutes) rebuilt the LLM intro and tried again — thousands of LLM calls a
+# day, while the owner only ever saw it in stderr. Back off per chat and alert
+# the owner once in a while instead.
+SEND_RETRY_MINUTES = 30
+SEND_ALERT_HOURS = 6
+SEND_FAILURES_PATH = STATE_DIR.parent / "watchdog_send_failures.json"
+
+
+def _send_failures() -> Dict[str, Any]:
+    try:
+        return json.loads(SEND_FAILURES_PATH.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return {}
+
+
+def send_backoff_active(chat_id: str) -> bool:
+    last = (_send_failures().get(chat_id) or {}).get("last_fail", 0)
+    return bool(last) and (datetime.now(timezone.utc).timestamp() - last) < SEND_RETRY_MINUTES * 60
+
+
+def record_send_result(chat_id: str, ok: bool, contact_name: str = "") -> None:
+    failures = _send_failures()
+    now = datetime.now(timezone.utc).timestamp()
+    if ok:
+        if failures.pop(chat_id, None) is None:
+            return
+    else:
+        rec = failures.setdefault(chat_id, {})
+        rec["last_fail"] = now
+        rec["count"] = int(rec.get("count", 0)) + 1
+        if now - rec.get("last_alert", 0) >= SEND_ALERT_HOURS * 3600:
+            rec["last_alert"] = now
+            notify_owner_telegram(
+                f"⚠️ {ASSISTANT_NAME} could not send the WhatsApp takeover message to "
+                f"{contact_name or chat_id} (attempt {rec['count']}). The contact has not "
+                f"been answered yet. Next attempt in {SEND_RETRY_MINUTES} min."
+            )
+    try:
+        tmp = SEND_FAILURES_PATH.with_suffix(".tmp")
+        tmp.write_text(json.dumps(failures), encoding="utf-8")
+        tmp.replace(SEND_FAILURES_PATH)
+    except Exception:
+        pass
 
 
 def _alert_env() -> Dict[str, str]:
@@ -186,6 +265,8 @@ def process_pending_conversations() -> int:
             state = load_state(chat_id)
             if state.get("status") != "pending_owner_reply" or not is_owner_timeout_expired(state, timeout_minutes):
                 continue
+            if send_backoff_active(chat_id):
+                continue
 
             contact_name = state.get("contact_name", "") or chat_id
             pending_msgs = state.get("pending_messages", [])
@@ -204,6 +285,7 @@ def process_pending_conversations() -> int:
 
             # 1. Send the WhatsApp takeover message
             success = send_whatsapp_message(chat_id, intro_text)
+            record_send_result(chat_id, success, contact_name)
             if success:
                 # 2. Update state
                 now_iso = datetime.now(timezone.utc).isoformat()
