@@ -44,8 +44,9 @@ Names, times, trigger words and language are settings.
 | Folder | [`guard3/`](guard3), [`plugins/whatsapp_guard3`](plugins/whatsapp_guard3) | [`docs/v2.4.md`](docs/v2.4.md) |
 
 **How mature is Guard 3?** The design has been in daily use on the maintainer's own WhatsApp since 17 December 2026.
-The code here is a cleaned-up, configurable version of it. It has automated tests and was tried end to end on
-Hermes 1.1.2, but it has not been used daily by anyone yet. Start in shadow mode, as described below.
+The code here is a cleaned-up, configurable version of it. It has automated tests, and the service was tried against
+a real Hermes 1.1.2 and WhatsApp. The public plugin has not run in a live gateway yet, and nobody has used this
+version daily. Start in shadow mode, as described below, and please report what does not work.
 
 ## Install Guard 3
 
