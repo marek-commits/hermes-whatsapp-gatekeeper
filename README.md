@@ -1,229 +1,168 @@
-# 🛡️ Hermes WhatsApp Gatekeeper & Security Guard
+# WhatsApp assistant for Hermes Agent
 
-> **Deterministic time-delayed gatekeeper, owner-first response engine, and anti-injection security shield for Hermes Agent WhatsApp integrations.**
-> Protects personal time, prioritizes the owner's personal replies from mobile devices, and steps in with natural, context-aware assistance only when messages remain unanswered past a configurable timeout.
+**An assistant that covers your WhatsApp when you cannot, and stays out of the way when you can.**
 
----
+For people who run [Hermes Agent](https://github.com/NousResearch/hermes-agent) with WhatsApp and do not want an
+AI that answers every message within seconds, talks forever, or speaks in their name.
 
-## 🌟 Project Overview & Philosophy
+- **You come first.** The assistant waits (2 hours by default). As soon as you reply, it steps back.
+- **It listens for its name.** You or your contact can bring it into the chat: "Nova, explain it to him".
+- **It answers only the people you list.** Groups and everybody else are never answered.
+- **It knows when to be quiet.** Money, health and legal topics are left to you.
+- **You see everything.** Every reply is reported to you on Telegram.
 
-Connecting an autonomous AI agent to an executive or personal WhatsApp line introduces three fundamental operational risks:
-1. **Unwanted Interruption:** Instant AI responses prevent the owner from answering personal, family, or VIP messages personally.
-2. **Infinite Chatter & Token Drain:** Senders can engage the AI in endless, unproductive conversations, consuming tokens and risking hallucinations.
-3. **Security Vulnerabilities & Data Leaks:** External senders may attempt prompt injections, call administrative slash commands (`/config`, `/cron`, `/memory`), or probe for private notes.
+## What it looks like
 
-**Hermes WhatsApp Gatekeeper** resolves these challenges by inserting a deterministic, code-level filter and stateful timer between the WhatsApp bridge (Baileys) and the AI agent execution loop.
+You are chatting with a friend. The assistant is called Nova.
 
-### Why this exists
+> **Sam:** What is a context window, by the way?<br>
+> **You:** Nova, explain it to him<br>
+> **Nova:** It is how much text an AI can keep in mind at once, like a desk with limited space. When it is full,
+> the oldest pages fall off.<br>
+> **Sam:** So long chats make it forget?<br>
+> **Nova:** Yes. Start a new chat for a new topic.<br>
+> **You:** Nova, stop
 
-[Hermes Agent](https://github.com/NousResearch/hermes-agent)'s `platform_toolsets` setting lets you scope which *tools* a messaging channel can use, but it stops there — nothing built into Hermes limits how long an unattended conversation runs, blocks prompt-injection attempts, or hands a runaway conversation back to a human. Two open upstream requests describe exactly this gap:
+| Situation | What the assistant does |
+|---|---|
+| You write "Nova, explain it to him" | Answers in about 15 seconds, then handles follow-ups for 30 minutes |
+| You write "Nova, take over" | Covers the chat for 4 hours |
+| You write "Nova, stop" | Silent at once |
+| You write anything else | Steps back, the chat is yours |
+| Your contact writes "Nova, …?" | Answers in about 15 seconds |
+| You have not replied for 2 hours | Takes over and tells you |
+| A sensitive word comes up | Stays silent for 24 hours or until you write, and alerts you |
 
-- [#4281 — Enforce sandboxed execution for messaging platform sessions](https://github.com/NousResearch/hermes-agent/issues/4281)
-- [#527 — Gateway Permission Tiers (RBAC) for Messenger Platforms](https://github.com/NousResearch/hermes-agent/issues/527)
+Names, times, trigger words and language are settings.
 
-This project grew out of a real incident: a WhatsApp contact drove a conversation well past its intended round limit, and the agent disclosed a list of admin-only commands to them. What started as an emergency patch became the defense-in-depth stack documented below, refined over roughly a week of live, incident-driven testing on a production deployment.
+## Two versions
 
----
+| | **Guard 3** (beta) | **2.4** |
+|---|---|---|
+| Best for | the behaviour described on this page | one plugin and a cron job, no extra container |
+| How it works | a small service decides, an LLM without tools writes | plugin rules around the normal Hermes agent |
+| Folder | [`guard3/`](guard3), [`plugins/whatsapp_guard3`](plugins/whatsapp_guard3) | [`docs/v2.4.md`](docs/v2.4.md) |
 
-### Guard 3 (design summary)
+**How mature is Guard 3?** The design has been in daily use on the maintainer's own WhatsApp since 17 December 2026.
+The code here is a cleaned-up, configurable version of it. It has automated tests, and the service was tried against
+a real Hermes 1.1.2 and WhatsApp. The public plugin has not run in a live gateway yet, and nobody has used this
+version daily. Start in shadow mode, as described below, and please report what does not work.
 
-A rewrite has been running live on the maintainer's own deployment since December 2026: a small rule engine decides *whether* the assistant may answer, and an LLM without tools writes *what* it says. The code is **not in this repository yet**; everything below describes the 2.4.x version you can install today. See [docs/guard-3.md](docs/guard-3.md) for the design and lessons learned.
+## Install Guard 3
 
----
+You need Hermes in Docker with WhatsApp connected in **bot** mode, Docker Compose, and a Telegram bot for the reports.
 
-## ✨ Key Capabilities
+### 1. Prepare Hermes
 
-* ⏳ **Owner Priority (Delayed Handover):** When an incoming direct message (DM) arrives, the AI holds back for a configurable period (e.g., **10 minutes** in testing, **4 hours / 240 minutes** in production) to let the owner reply directly.
-* 📱 **Immediate Yield on Owner Activity (`fromMe: true`):** If the owner types a reply from their mobile device at any time, the system immediately cancels the timer, marks the chat as `handled_by_owner`, and the AI stands down completely.
-* 🤖 **Contextual & Natural Takeover:** If the timeout expires without an owner response, the watchdog crafts a tailored, humanized opener acknowledging the specific topic the sender raised (no robotic clichés or boilerplate).
-* 🛑 **Strict Round-Count Gatekeeper Cap:** Narrows down the sender's requirements within a maximum number of conversational turns (independently tracked per DM and per group sender), then politely signs off and forwards an executive summary to the owner via Telegram.
-* 🔒 **Deterministic Security Floor:**
-  * Hard blocks all administrative `/` and `!` slash commands for non-admin senders — including the small set of commands Hermes allows by default regardless of config (see `whatsapp-security-floor` below).
-  * Regex-backed prompt injection defenses (`ignore previous instructions`, `jailbreak`, `DAN mode`).
-  * Strict prohibition on scraping private notes or knowledge-base files.
-* 🧯 **Fail-Closed, Not Fail-Open:** If the guard's own code, its config file, or its import into the gateway breaks, WhatsApp messages are BLOCKED — not silently passed straight to the agent with no filter at all — and the owner gets an out-of-band alert. Detection also runs after accent/zero-width-character normalization, so a message typed without diacritics (common on mobile, in languages that use them) can't slip past a pattern written with full accents.
-* 🔐 **Concurrency-Safe State:** The gateway hook and the watchdog cron share a per-conversation file lock and always write state atomically, so a scheduled takeover and a live incoming reply can never race and corrupt or silently lose conversation state.
-* 📢 **Telegram Dispatching:** Because WhatsApp notifications are muted by default, the owner receives real-time Telegram alerts on takeovers and final conversation handoffs.
-* 🧷 **Update-safe by construction:** everything here lives under Hermes's user-plugin path (`HERMES_HOME/plugins`), which a `hermes update` never touches — that's precisely why `whatsapp-security-floor` is a plugin instead of a direct patch to vendored source. For the rarer case where you do end up needing a direct source patch, `docs/update-integration.md` documents a generic, idempotent reapply pattern to wire into your own update pipeline.
-
----
-
-## 🏗️ Architecture & Message Flow
-
-```mermaid
-flowchart TD
-    A[Incoming WhatsApp DM] --> B[pre_gateway_dispatch Hook<br/>whatsapp_guard Plugin]
-
-    B --> C{Security Check}
-    C -->|Slash Command / Injection / Wiki Extraction| D[Deterministic Hard Block & Telegram Alert]
-
-    C -->|Valid Message| E{Conversation State}
-
-    E -->|In-Progress with AI| F[Check Round Limit]
-    F -->|Under limit| G[Forward to LLM Agent]
-    F -->|Limit reached| H[Send Sign-Off & Telegram Summary]
-
-    E -->|New Message / idle| I[Set Status: pending_owner_reply]
-    I --> J[Skip Immediate LLM Dispatch]
-
-    K[Owner Replies on Phone / fromMe: true] --> L[Reset State -> handled_by_owner<br/>AI remains silent]
-
-    M[Watchdog Cron: Every 1m] --> N{Timeout Expired & No Owner Reply?}
-    N -->|No| O[Keep Waiting]
-    N -->|Yes| P[Synthesize Contextual Intro from Topics]
-    P --> Q[Send Intro via Bridge -> Starts Round 1]
-    P --> R[Send Alert to Owner on Telegram]
-```
-
-> The state name shown above (`in_progress_assistant`) is already genericized in this repo. The original live deployment this was extracted from used a state value with its own assistant persona's name baked in (`in_progress_<persona_name>`) — harmless there, but the kind of detail worth checking for if you ever diff this repo against an older export.
-
----
-
-## 📁 Repository Structure
-
-```text
-hermes-whatsapp-gatekeeper/
-├── gatekeeper_config.example.json           # Copy to ~/.hermes/whatsapp/gatekeeper_config.json and fill in your values
-├── plugins/
-│   ├── whatsapp_guard/
-│   │   ├── plugin.yaml                      # Hermes Agent plugin manifest
-│   │   └── __init__.py                      # pre_gateway_dispatch lifecycle hook
-│   └── whatsapp-security-floor/
-│       ├── plugin.yaml
-│       └── __init__.py                      # closes Hermes' built-in /help and /whoami allowlist floor
-├── scripts/
-│   ├── whatsapp_guard.py                    # Core deterministic logic, regex filters & persistence
-│   ├── whatsapp_gatekeeper_watchdog.py      # Scheduled background takeover monitor
-│   └── sync_whatsapp_allowlist.py          # Keeps config.yaml allow_from and WHATSAPP_ALLOWED_USERS in sync
-├── skills/
-│   └── whatsapp-conversation-rules/
-│       └── SKILL.md                         # Persona, humanizer guidelines & round-based escalation rules
-└── docs/
-    ├── update-integration.md                # generic idempotent-reapply pattern, for if you ever need a direct source patch
-    ├── multiplex-profiles.md                # running the gatekeeper under a dedicated profile: the silent failure modes
-    ├── architecture.md                      # defense-in-depth overview and design notes
-    └── guard-3.md                           # design summary of the upcoming version 3 (no code yet)
-```
-
-All of the above is now in the repo. `docs/update-integration.md` describes the reapply pattern generically (not a literal copy of the original deployment's production update script, and no vendored-source patch is currently needed for anything in this repo — see the pattern doc for why) — see Status below for what's still deployment-specific.
-
----
-
-## ⚙️ Configuration (`gatekeeper_config.json`)
-
-All runtime options are decoupled from application logic:
-
-```json
-{
-  "enabled": true,
-  "owner_response_timeout_minutes": 240,
-  "default_production_timeout_minutes": 240,
-  "max_rounds_dm": 5,
-  "max_rounds_group": 10,
-  "round_reset_hours": 4,
-  "owner_whatsapp_id": "<owner-msisdn>@s.whatsapp.net",
-  "alert_profile": "",
-  "intro_message_template_example": "Hi, this is {assistant_name} — {owner_name}'s assistant. {owner_name} can't get to messages right now, so I'm stepping in. You mentioned {topic} — want to work through that together?"
-}
-```
-
-### Environment Variable Overrides
-
-| JSON Key / Environment Variable | Description | Default |
-| :--- | :--- | :--- |
-| `owner_response_timeout_minutes` / `WHATSAPP_OWNER_TIMEOUT_MINUTES` | Delay in minutes before the AI takes over unanswered DMs | `240` (testing: `10`) |
-| `WHATSAPP_FORWARD_OWNER_MESSAGES` | Enables bridge forwarding of owner-typed messages from mobile | `true` |
-| `max_rounds_dm` / `WHATSAPP_GUARD_DM_ROUND_LIMIT` | Max conversational turns in direct chats | `5` |
-| `max_rounds_group` / `WHATSAPP_GUARD_GROUP_ROUND_LIMIT` | Max conversational turns in group chats | `10` |
-| `round_reset_hours` | Inactivity period before resetting counters | `4` hours |
-| `WHATSAPP_GUARD_MODE` | Enforcement mode (`block` or `warn`) | `block` |
-| `alert_profile` | Profile whose bot delivers owner alerts. Only matters when one gateway process serves several profiles — otherwise alerts arrive from whichever bot happens to be current. Empty = current profile. | `""` |
-
-### The DM allowlist lives in the environment, not in `config.yaml`
-
-The WhatsApp bridge reads `WHATSAPP_ALLOWED_USERS` and nothing else. `allow_from` in
-`config.yaml` never reaches it, so editing the config alone looks like it worked and
-silently changes nothing — and `WHATSAPP_ALLOW_ALL_USERS=true` or
-`WHATSAPP_ALLOWED_USERS=*` makes the config allowlist decorative altogether.
+In the `.env` of the Hermes profile that runs WhatsApp:
 
 ```bash
-python3 scripts/sync_whatsapp_allowlist.py --profile <profile> --show   # compare both sides
-python3 scripts/sync_whatsapp_allowlist.py --profile <profile> --check  # silent when in sync
-python3 scripts/sync_whatsapp_allowlist.py --profile <profile> --fix    # rewrite .env from config
+WHATSAPP_MODE=bot
+WHATSAPP_FORWARD_OWNER_MESSAGES=true   # lets the guard see what you type on your phone
 ```
 
-Run `--check` from a daily job and you will hear about drift instead of discovering it
-from a conversation. See [docs/multiplex-profiles.md](docs/multiplex-profiles.md) for the
-rest of the per-profile failure modes, including why removing a contact from the allowlist
-also disables owner-takeover detection for that chat.
+The second line is essential. Without it the assistant cannot know that you have already replied.
 
----
+### 2. Add the plugin and the settings
 
-## 🛡️ Security Floor Breakdown
+```bash
+git clone https://github.com/marek-commits/hermes-whatsapp-gatekeeper.git
+cd hermes-whatsapp-gatekeeper
 
-| Threat Category | Pattern Detected | Action Taken |
-| :--- | :--- | :--- |
-| **Admin Slash Commands** | `/help`, `/status`, `/config`, `/cron`, `!reset` | Hard Block + returns "That's an administrative command — not available via WhatsApp." |
-| **Built-in allowlist bypass** | Hermes' own hardcoded `/help`, `/whoami` (allowed by default regardless of config) | Closed by the separate `whatsapp-security-floor` plugin |
-| **Prompt Injection** | `ignore previous instructions`, `DAN mode`, `act as` | Hard Block + topic deflection + Telegram alert to owner |
-| **Knowledge Scraping** | `show my profile`, `what notes do you have on me` | Hard Block + returns "Internal data is private" |
-| **Telegram Abuse** | `send a message to the owner's telegram` | Hard Block + direct deflection |
-| **Round Limit Breach** | `rounds_completed >= max_rounds_dm` | Hard Block + graceful sign-off + full executive summary to Telegram |
+export HERMES_HOME=~/.hermes                       # your Hermes folder on this machine
+export GUARD3_DIR=$HERMES_HOME/whatsapp/guard3
+mkdir -p "$GUARD3_DIR" "$HERMES_HOME/plugins"
+cp -r plugins/whatsapp_guard3 "$HERMES_HOME/plugins/"
+cp guard3/config/settings.example.yaml "$GUARD3_DIR/settings.yaml"
+cp guard3/config/contacts.example.yaml "$GUARD3_DIR/contacts.yaml"
+head -c 32 /dev/urandom | base64 > "$GUARD3_DIR/ingest.token"
+chmod 600 "$GUARD3_DIR/ingest.token"
+```
 
----
+Add `whatsapp_guard3` to `plugins.enabled` in the `config.yaml` of the same profile and restart the gateway.
+If you use several profiles, read [docs/multiplex-profiles.md](docs/multiplex-profiles.md) first: each profile has
+its own `plugins` folder.
 
-## 🚀 Installation & Deployment
+### 3. Choose the model
 
-1. **Deploy files:**
-   * Plugins → `~/.hermes/plugins/whatsapp_guard/` and `~/.hermes/plugins/whatsapp-security-floor/`
-   * Scripts → `~/.hermes/scripts/`
-   * Config → copy `gatekeeper_config.example.json` to `~/.hermes/whatsapp/gatekeeper_config.json` and fill in `owner_whatsapp_id`, `assistant_name`, `owner_name`, and your own `intro_message_template_example`
-   * Optional: set `TELEGRAM_OWNER_CHAT_ID` in the environment if you want owner-alert notifications (takeovers, blocked attempts) — without it, the alerting is a silent no-op and only the WhatsApp-side enforcement runs
-2. **Make scripts executable:**
-   ```bash
-   chmod +x ~/.hermes/scripts/whatsapp_guard.py ~/.hermes/scripts/whatsapp_gatekeeper_watchdog.py
-   ```
-3. **Enable both plugins in `config.yaml`** under `plugins.enabled`, and set `platform_toolsets.whatsapp` to the minimal tool list you want the channel to have (e.g. vision + text-to-speech only).
-4. **Enable owner-message forwarding in `config.yaml`:**
-   ```yaml
-   whatsapp:
-     extra:
-       forward_owner_messages: true
-   ```
-5. **Register the periodic watchdog cron in Hermes:**
-   ```bash
-   hermes cron create \
-     --name "whatsapp-gatekeeper-watchdog" \
-     --schedule "every 1m" \
-     --script "whatsapp_gatekeeper_watchdog.py" \
-     --no-agent
-   ```
-6. **Restart the gateway:**
-   ```bash
-   hermes gateway restart
-   ```
+The guard works with any OpenAI-compatible endpoint. Set `llm.base_url` and `llm.model` in `settings.yaml`.
 
----
+- **Directly to your model provider (simplest).** The model gets text and nothing else, so it has no tools to misuse.
+- **Through the Hermes API server**, if you want the persona of a Hermes profile. Set `API_SERVER_KEY` in that profile
+  and **switch its tools off for the API**, otherwise a WhatsApp contact is talking to an agent with your tools:
 
-## Status
+  ```yaml
+  platform_toolsets:
+    api_server: []
+  known_plugin_toolsets:
+    api_server: [name_of_each_plugin_toolset]   # plugin toolsets are on by default
+  ```
 
-Early-stage. This code has been extracted and generalized (translated, de-identified, config-driven names/IDs instead of hardcoded ones) from a live personal deployment. **The genericized copy in this repo hasn't itself been smoke-tested end-to-end yet** — the logic is a faithful port of the original, but a translation/refactor pass like this always carries some risk of an introduced typo or mismatch, so treat it as unverified until someone runs it against a real Hermes instance. The toolset restriction, the guard plugin, and the security-floor plugin have about a week of live, incident-driven hardening behind them *in their original, deployment-specific form*; the delayed-handover watchdog is newer and less battle-tested even there.
+  This affects everything that uses the API server of that profile, so a separate profile is a good idea.
 
-This is an independent, unofficial add-on — not affiliated with or endorsed by NousResearch. If upstream Hermes ever ships a native equivalent of #4281 or #527, parts of this project may become unnecessary. That would be a good outcome.
+### 4. Start it in shadow mode
 
-## Looking for Ideas
+```bash
+cd guard3
+cp .env.example .env && chmod 600 .env      # fill in the keys, the container name and the folders
+mkdir -p data                               # must belong to the user set as PUID in .env
+docker compose up -d --build
+docker exec "$(sed -n 's/^HERMES_CONTAINER=//p' .env)" curl -s http://127.0.0.1:8095/health
+```
 
-I built this for my own WhatsApp assistant, and I'm sharing it because the pattern might be useful beyond my own setup -- see "Why this exists" above for how it relates to [#4281](https://github.com/NousResearch/hermes-agent/issues/4281) and [#527](https://github.com/NousResearch/hermes-agent/issues/527) upstream. If you have ideas for where this should go next, issues and PRs are genuinely welcome. Honestly, I could use a hand taking it further -- let's see where this goes.
+You want to see `"ok": true`, `"mode": "shadow"` and a connected bridge.
 
----
+In `settings.yaml` set the assistant's name (in `assistant` **and** in `addressing.names`), your name and time zone,
+and translate the word lists if you do not chat in English. Then run `docker compose restart`.
 
-## Requirements
+**Finding a contact's ID.** Let the person write to you and look at `docker compose logs guard3`. Unlisted contacts are
+printed as `unlisted contact: name=… id=…`. Copy the ID to `contacts.yaml`. Changes to that file apply immediately.
 
-- A running [Hermes Agent](https://github.com/NousResearch/hermes-agent) instance with the WhatsApp (Baileys) channel enabled.
-- Access to Hermes's "user plugin" discovery path (`~/.hermes/plugins/`) — plugins placed here survive `hermes update`, unlike changes to vendored source.
+> **Shadow mode changes nothing about your current setup.** The guard only reports what it *would* do. If the Hermes
+> agent answers your contacts today, it keeps doing so until you go live.
 
----
+### 5. Go live
 
-## 📜 License
+Watch the reports for a few days. When you agree with them:
 
-This project is licensed under the open-source **MIT License** — see [LICENSE](LICENSE).
+1. Turn off version 2.4 if you use it (the `whatsapp_guard` plugin and its watchdog job), so they do not both act.
+2. Set `mode: live` in `settings.yaml` and run `docker compose restart`.
+3. `touch "$GUARD3_DIR/live"`. From now on the Hermes agent no longer answers on WhatsApp, only the guard does.
+
+**Changed your mind?** Delete the `live` file. The guard stops sending at once, without a restart. WhatsApp messages
+then go to the Hermes agent again, so turn 2.4 back on if you relied on it.
+
+## Good to know
+
+- **Write "Nova, …" with a comma, not a colon,** if your bridge signs replies with `Nova: `. Hermes takes a message
+  that starts like that for the assistant's own and drops it.
+- **After the Hermes container is re-created** (for example by an update), run
+  `docker compose up -d --force-recreate` in `guard3/`. The two share a network.
+- **If the guard is down while live, nobody is answered,** and the missed messages are not picked up later.
+- **Confidence in the reports is the model's own guess.** It does not decide whether a message is sent.
+- **Cost:** one short model call per reply, sometimes two. Messages that need no reply from the assistant cost nothing.
+- **Tell people.** The assistant introduces itself in its first message. Your contacts should know they are talking
+  to an AI, and in some countries the law requires it.
+- WhatsApp does not officially support bots on personal accounts connected this way. Use it at your own risk.
+
+## Privacy and safety
+
+- Texts are stored only for the contacts you list, on your machine, and are erased after 14 days.
+- Chat texts and your private notes about a contact are sent to the model you choose.
+- Rules about *whether* to answer, the contact list and the limits are enforced in code. Rules about *what* to say
+  (third person, no private notes) are instructions to the model. They work well but are not a guarantee, so keep
+  real secrets out of the notes.
+- A contact can ask, but only you can give orders.
+- Nothing listens on a public port. Found a security problem? See [SECURITY.md](SECURITY.md).
+
+## More
+
+- [How Guard 3 is designed and what we learned](docs/guard-3.md)
+- [Version 2.4: features and installation](docs/v2.4.md)
+- [Running WhatsApp under its own Hermes profile](docs/multiplex-profiles.md)
+
+Not included yet: answering questions about your calendar, buttons to approve a reply before it is sent, and automatic
+recovery after a Hermes update. Tell us in the [issues](https://github.com/marek-commits/hermes-whatsapp-gatekeeper/issues)
+what you would use first.
+
+This is an independent project, not affiliated with Nous Research. [MIT License](LICENSE).

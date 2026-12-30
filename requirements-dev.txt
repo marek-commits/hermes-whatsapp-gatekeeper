@@ -1,4 +1,8 @@
 pytest>=7.4
 
+# guard3
+pydantic>=2.6
+tzdata
+
 # sync_whatsapp_allowlist.py reads config.yaml
 PyYAML>=6.0

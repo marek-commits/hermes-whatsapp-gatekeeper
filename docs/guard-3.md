@@ -1,10 +1,9 @@
-# Guard 3: design summary
+# Guard 3: design and lessons learned
 
-> **Status (December 2026):** a rewrite of this gatekeeper has been running live on the
-> maintainer's own deployment since 17 December 2026, with a small allowlist of contacts.
-> **The code is not in this repository yet.** What you can install from here is still the
-> 2.4.x plugin and watchdog. This page describes the design and what we learned, so you can
-> comment before the code is cleaned up and published.
+> **Status (December 2026):** the design has been running live on the maintainer's own
+> deployment since 17 December 2026, with a small allowlist of contacts. A cleaned-up,
+> configurable version of the code is in [`guard3/`](../guard3) as a beta. To install it,
+> see the [README](../README.md). The calendar agent described below is not part of it.
 
 ## Why a rewrite
 
@@ -38,11 +37,11 @@ flowchart LR
 
 | Situation | Result |
 |---|---|
-| Owner writes "Assistant, explain this to him" | Answers within seconds, then handles follow-ups for 30 minutes |
+| Owner writes "Assistant, explain this to him" | Answers in about 15 seconds, then handles follow-ups for 30 minutes |
 | Owner writes "Assistant, take over" | Owns the chat for 4 hours |
 | Owner writes "Assistant, stop" | Goes silent at once, even if a reply is being drafted |
 | Owner writes anything else | Steps back; the chat belongs to the owner |
-| Contact addresses the assistant by name | Answers within seconds |
+| Contact addresses the assistant by name | Answers in about 15 seconds |
 | Owner has not replied for 120 minutes | Takes the chat over |
 | Sensitive topic (health, money, legal) | Stays silent for 24 hours and alerts the owner |
 | Group chat, or a contact outside the allowlist | Never answers |
@@ -62,7 +61,7 @@ does not trigger it. Only the owner can give orders; a contact can only ask.
 - Speak as the owner. It refers to the owner in the third person and confirms only what the owner
   wrote in that chat.
 - Reveal private notes or the content of other chats.
-- Read the calendar itself. A second agent answers availability questions according to the contact's
+- Read the calendar itself. On the original deployment, a second agent answers availability questions according to the contact's
   permissions, and code then trims the offered slots to working hours.
 
 The first two rules are prompt instructions, so treat them as guidance rather than guarantees. The
@@ -85,9 +84,9 @@ calendar permissions and slot trimming are enforced in code.
 ## Known limits
 
 - Messages that arrive while the sidecar is down are not picked up later.
-- Tested on one deployment, in one language, with a handful of contacts.
+- The original runs on one deployment, in one language, with a handful of contacts.
 
 ## Next
 
-Clean up deployment-specific parts, translate the prompts and publish the code here. There is no date
-yet. Ideas and objections are welcome in the issues.
+Calendar questions, approval buttons and automatic recovery after a Hermes update are not in the public
+version yet. Ideas and objections are welcome in the issues.

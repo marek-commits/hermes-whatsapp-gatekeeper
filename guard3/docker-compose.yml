@@ -1,0 +1,17 @@
+# Shares the network of the Hermes container, so nothing is exposed to the outside.
+# The Hermes profile is mounted read-only; the guard reads only the bridge port and token from it.
+# After the Hermes container is re-created, run: docker compose up -d --force-recreate
+services:
+  guard3:
+    build: ./app
+    container_name: whatsapp-guard3
+    network_mode: "container:${HERMES_CONTAINER:?set HERMES_CONTAINER in .env}"
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    env_file: [.env]
+    volumes:
+      - ${GUARD3_DIR:?set GUARD3_DIR in .env}:/guard3:ro
+      - ${HERMES_PROFILE_HOME:?set HERMES_PROFILE_HOME in .env}:/hermes:ro
+      - ./data:/data
+    mem_limit: 256m
+    logging: {driver: json-file, options: {max-size: "5m", max-file: "3"}}

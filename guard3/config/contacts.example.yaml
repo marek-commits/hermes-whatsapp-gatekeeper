@@ -1,0 +1,10 @@
+# Who the assistant may answer. Anybody who is not listed here is never answered.
+#   access: answer    the assistant may reply
+#           observe   never replies, same as not being listed
+# ids: the phone number with country code AND the WhatsApp "lid" of the contact. New chats often arrive
+#      with the lid only. Both are printed by:  docker compose logs guard3  (see "Finding a contact's ID")
+contacts:
+  - name: Sam
+    ids: ["<country code and number>", "<lid>"]
+    access: answer
+    notes: "Old friend from school. We talk about cycling."     # context for the assistant, never quoted
