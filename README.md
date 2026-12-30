@@ -25,6 +25,12 @@ This project grew out of a real incident: a WhatsApp contact drove a conversatio
 
 ---
 
+### Guard 3 (design summary)
+
+A rewrite has been running live on the maintainer's own deployment since December 2026: a small rule engine decides *whether* the assistant may answer, and an LLM without tools writes *what* it says. The code is **not in this repository yet**; everything below describes the 2.4.x version you can install today. See [docs/guard-3.md](docs/guard-3.md) for the design and lessons learned.
+
+---
+
 ## ✨ Key Capabilities
 
 * ⏳ **Owner Priority (Delayed Handover):** When an incoming direct message (DM) arrives, the AI holds back for a configurable period (e.g., **10 minutes** in testing, **4 hours / 240 minutes** in production) to let the owner reply directly.
@@ -95,7 +101,8 @@ hermes-whatsapp-gatekeeper/
 └── docs/
     ├── update-integration.md                # generic idempotent-reapply pattern, for if you ever need a direct source patch
     ├── multiplex-profiles.md                # running the gatekeeper under a dedicated profile: the silent failure modes
-    └── architecture.md                      # defense-in-depth overview and design notes
+    ├── architecture.md                      # defense-in-depth overview and design notes
+    └── guard-3.md                           # design summary of the upcoming version 3 (no code yet)
 ```
 
 All of the above is now in the repo. `docs/update-integration.md` describes the reapply pattern generically (not a literal copy of the original deployment's production update script, and no vendored-source patch is currently needed for anything in this repo — see the pattern doc for why) — see Status below for what's still deployment-specific.
@@ -200,7 +207,7 @@ also disables owner-takeover detection for that chat.
 
 ## Status
 
-Early-stage. This code has been extracted and generalized (translated, de-identified, config-driven names/IDs instead of hardcoded ones) from a live personal deployment — currently **private** until it's had a chance to be reviewed. **The genericized copy in this repo hasn't itself been smoke-tested end-to-end yet** — the logic is a faithful port of the original, but a translation/refactor pass like this always carries some risk of an introduced typo or mismatch, so treat it as unverified until someone runs it against a real Hermes instance. The toolset restriction, the guard plugin, and the security-floor plugin have about a week of live, incident-driven hardening behind them *in their original, deployment-specific form*; the delayed-handover watchdog is newer and less battle-tested even there.
+Early-stage. This code has been extracted and generalized (translated, de-identified, config-driven names/IDs instead of hardcoded ones) from a live personal deployment. **The genericized copy in this repo hasn't itself been smoke-tested end-to-end yet** — the logic is a faithful port of the original, but a translation/refactor pass like this always carries some risk of an introduced typo or mismatch, so treat it as unverified until someone runs it against a real Hermes instance. The toolset restriction, the guard plugin, and the security-floor plugin have about a week of live, incident-driven hardening behind them *in their original, deployment-specific form*; the delayed-handover watchdog is newer and less battle-tested even there.
 
 This is an independent, unofficial add-on — not affiliated with or endorsed by NousResearch. If upstream Hermes ever ships a native equivalent of #4281 or #527, parts of this project may become unnecessary. That would be a good outcome.
 
