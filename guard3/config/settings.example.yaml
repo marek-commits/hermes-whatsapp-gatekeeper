@@ -1,0 +1,63 @@
+# Guard 3 settings. Restart the guard service after a change (contacts.yaml is re-read on its own).
+
+mode: shadow                 # shadow = only reports to you what it would do | live = it really answers
+timezone: Europe/London
+
+assistant:
+  name: Nova
+  owner_name: Alex
+  language: ""               # empty = the language the contact uses
+  style: "Friendly, witty and brief."
+
+# How people talk to the assistant. Translate these lists into your language.
+# Accents and upper or lower case do not matter.
+addressing:
+  names: [Nova]
+  greetings: [hi, hey, hello, ok, okay, please, thanks, so]
+  polite_words: [please]
+  takeover: [take over, take it over, handle this, you handle this]   # owner only: covers the chat for session_hours
+  stop: [stop, quiet, enough, be quiet]                               # owner only: silent at once
+  # "Nova will call you" talks ABOUT the assistant. These words right after the name mean exactly that.
+  about_words: [is, was, will, would, has, had, can, could, does, did, said, says, wrote, writes, and, or]
+
+timing:
+  owner_timeout_min: 120     # how long you have before the assistant takes over
+  session_hours: 4           # how long it then covers the chat
+  addressed_session_min: 30  # how long it handles follow-ups after somebody addressed it
+  addressed_delay_s: 6       # short pause before it answers a question by name
+  debounce_s: 60             # in a chat it covers: wait until the contact has finished typing
+  hold_hours: 24             # silence after a sensitive topic, unless you write
+  ack_window_min: 30         # a short "ok, thanks" after your reply does not start a new wait
+
+words: {target: 20, max: 30, explain: 80}     # told to the model; longer replies are sent and flagged
+
+limits:                      # enforced in code
+  per_hour: 12               # all chats together
+  per_chat: 6                # per chat within session_hours; your direct orders are exempt
+  max_chars: 500
+  max_chars_addressed: 800
+
+ack_words: [ok, okay, thanks, thx, great, sure, cool, perfect, "👍", "🙏", "❤️", "🙂", "😊", "👌"]
+
+# The assistant goes silent and tells you. Whole words only; a trailing * matches every ending.
+sensitive_words: [hospital*, diagnos*, funeral, died, accident, police, court, lawyer*, attorney*, debt, debts,
+                  invoic*, payment*, contract*, divorce*, password*, iban, urgent, emergency]
+
+llm:                         # any OpenAI-compatible endpoint; the key goes to .env
+  base_url: http://127.0.0.1:8642/v1          # Hermes API server; other profile: http://127.0.0.1:8642/p/<profile>/v1
+  model: hermes-agent
+  timeout_s: 150
+  history_messages: 24
+
+bridge:
+  profile_home: /hermes      # home of the Hermes profile that runs WhatsApp, as mounted into the container
+  # port: 3000               # only if you set your own bridge_port
+  # session_dir: /hermes/whatsapp/session
+
+retention_days: 14           # message texts are erased afterwards, the decision log stays
+
+paths:
+  contacts: /guard3/contacts.yaml
+  token: /guard3/ingest.token
+  live_flag: /guard3/live
+  db: /data/guard.sqlite

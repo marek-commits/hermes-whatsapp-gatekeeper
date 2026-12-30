@@ -1,0 +1,6 @@
+name: whatsapp_guard3
+version: 3.0.0-beta.1
+description: Hands WhatsApp messages over to the Guard 3 service and, in live mode, keeps the Hermes agent off WhatsApp.
+author: marek-commits
+provides_hooks:
+- pre_gateway_dispatch

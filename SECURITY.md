@@ -14,7 +14,7 @@ Please include:
 
 ## Scope
 
-**In scope:** the plugins, skills, and scripts in this repository (`whatsapp_guard`, `whatsapp-security-floor`, and the conversation-rules skill).
+**In scope:** the plugins, skills, and scripts in this repository (`guard3`, `whatsapp_guard3`, `whatsapp_guard`, `whatsapp-security-floor`, and the conversation-rules skill).
 
 **Out of scope:** vulnerabilities in Hermes Agent itself (please report those [upstream](https://github.com/NousResearch/hermes-agent/security)), or in the Baileys library / WhatsApp's own protocol.
 

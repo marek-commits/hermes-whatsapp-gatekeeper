@@ -7,3 +7,6 @@ __pycache__/
 *.bak.*
 node_modules/
 *.log
+guard3/data/
+*.sqlite*
+ingest.token
