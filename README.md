@@ -165,4 +165,9 @@ Not included yet: answering questions about your calendar, buttons to approve a 
 recovery after a Hermes update. Tell us in the [issues](https://github.com/marek-commits/hermes-whatsapp-gatekeeper/issues)
 what you would use first.
 
+## Co-creators
+
+Started by [@marek-commits](https://github.com/marek-commits). The next name here can be yours: if you are solving a
+similar problem and would like to build this together, [see how to join](CONTRIBUTING.md#become-a-co-creator).
+
 This is an independent project, not affiliated with Nous Research. [MIT License](LICENSE).

@@ -10,7 +10,15 @@ when other Hermes users bring their own situations to it. You do not have to wri
 - **Try the Guard 3 beta** in shadow mode and tell us what was unclear or did not work, above all in the install steps.
 - **Translate the word lists** in `guard3/config/settings.example.yaml` into your language.
 - **Send a pull request** for a bug, the documentation or a feature.
-- **Become a co-creator.** If you want to take care of a part of the project, say so in an issue.
+- **Become a co-creator.** See below.
+
+## Become a co-creator
+
+Are you solving a similar problem? I would love to build this together with someone who wants to join in. Open an issue,
+tell me what you are working on and which part interests you. It does not have to be code.
+
+What you get: your name in the [README](README.md#co-creators), and the good feeling of having made something useful.
+There is no pay and no obligation. I add your name, or a nickname, only if you want it there.
 
 Please remove names, phone numbers, WhatsApp IDs, tokens and private messages from everything you post. Report security
 problems privately, as described in [SECURITY.md](SECURITY.md).
