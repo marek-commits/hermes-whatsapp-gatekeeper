@@ -1,13 +1,26 @@
 # Contributing
 
-This project is in early, private development while it's being extracted from a live deployment and generalized. It isn't accepting external contributions yet — this file is a placeholder for when it opens up.
+**Co-creators and ideas are welcome.** This project started as one person's WhatsApp assistant, and it gets better
+when other Hermes users bring their own situations to it. You do not have to write code to help.
 
-Once public, the expectations will be:
+## Ways to help
 
-- Open an issue before a large PR, to agree on the approach first.
-- Keep security-relevant changes (anything touching `whatsapp_guard` or `whatsapp-security-floor`) small and well-explained — this code runs in front of an untrusted input channel, before the agent itself ever sees the message.
-- Favor plain, explicit code over cleverness. Security invariants (round limits, command lockdown) are enforced in code, not left to a prompt or skill to remember — see the README for why that distinction mattered in practice.
-- Add or update tests for any change to `whatsapp_guard`'s dispatch logic.
+- **Share an idea or ask a question.** Open an [issue](https://github.com/marek-commits/hermes-whatsapp-gatekeeper/issues)
+  and describe the situation: what happened in the chat, and what you would like the assistant to do.
+- **Try the Guard 3 beta** in shadow mode and tell us what was unclear or did not work, above all in the install steps.
+- **Translate the word lists** in `guard3/config/settings.example.yaml` into your language.
+- **Send a pull request** for a bug, the documentation or a feature.
+- **Become a co-creator.** If you want to take care of a part of the project, say so in an issue.
+
+Please remove names, phone numbers, WhatsApp IDs, tokens and private messages from everything you post. Report security
+problems privately, as described in [SECURITY.md](SECURITY.md).
+
+## Pull requests
+
+- For anything bigger than a small fix, open an issue first so we can agree on the approach.
+- Keep changes that affect security small and well explained. This code stands between strangers and an AI agent.
+- Rules about *whether* the assistant may answer belong in code, not in a prompt.
+- Prefer plain, explicit code, and add or update tests when you change behaviour.
 
 ## Running tests locally
 
